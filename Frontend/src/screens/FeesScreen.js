@@ -24,6 +24,7 @@ import { usePortalData } from '../hooks/usePortalData';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../config/api';
 import { colors, TAB_BAR_HEIGHT } from '../theme';
+import PaymentDetailsCard from '../components/PaymentDetailsCard';
 
 const DONUT_VIEW = 106;
 const DONUT_CX = 53;
@@ -671,6 +672,10 @@ export default function FeesScreen({ navigation }) {
             </Text>
           </View>
         )}
+
+        <PaymentDetailsCard
+          childName={data?.student ? `${data.student.firstName} ${data.student.lastName}` : undefined}
+        />
       </ScrollView>
 
         <Modal visible={checkoutVisible} animationType="slide" onRequestClose={closeCheckout}>

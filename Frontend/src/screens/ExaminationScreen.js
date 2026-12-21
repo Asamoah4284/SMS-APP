@@ -26,6 +26,8 @@ import Svg, {
 } from 'react-native-svg';
 import { usePortalData, average, scoreToGrade } from '../hooks/usePortalData';
 import { colors, radius, TAB_BAR_HEIGHT } from '../theme';
+import SubjectBreakdownSheet from '../components/SubjectBreakdownSheet';
+import ReportCardModal from '../components/ReportCardModal';
 
 /** Navy / gold / muted surfaces — matches Fees & Attendance */
 const SUBJECT_TINTS = [
@@ -290,7 +292,7 @@ function ScoreDistributionChart({ subjects }) {
   );
 }
 
-function ResultCard({ result, index, tint }) {
+function ResultCard({ result, index, tint, onPress }) {
   const gradeColor = getGradeColor(result.grade);
   const pct = result.totalScore != null
     ? Math.max(0, Math.min(100, result.totalScore))
@@ -332,6 +334,7 @@ function ResultCard({ result, index, tint }) {
   });
 
   return (
+    <Pressable onPress={onPress} style={({ pressed }) => [{ opacity: pressed ? 0.75 : 1 }]}>
     <Animated.View
       style={[styles.resultCard, { opacity: enter, transform: [{ translateY }] }]}
     >
@@ -387,8 +390,16 @@ function ResultCard({ result, index, tint }) {
             </Text>
           </View>
         </View>
+        {result.classScore != null || result.examScore != null ? (
+          <Text style={styles.resultSplit}>
+            Class {result.classScore != null ? result.classScore.toFixed(0) : '—'}/50 · Exam{' '}
+            {result.examScore != null ? result.examScore.toFixed(0) : '—'}/50
+          </Text>
+        ) : null}
       </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textSoft} />
     </Animated.View>
+    </Pressable>
   );
 }
 
@@ -396,6 +407,9 @@ export default function ExaminationScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { data, isLoading, refetch } = usePortalData();
   const [refreshing, setRefreshing] = useState(false);
+  const [selectedResult, setSelectedResult] = useState(null);
+  const [reportTermId, setReportTermId] = useState(null);
+  const [termFilter, setTermFilter] = useState(null);
   const canGoBack = navigation?.canGoBack?.() ?? false;
 
   const handleBack = () => {
@@ -423,7 +437,17 @@ export default function ExaminationScreen({ navigation }) {
     );
   }
 
-  const results = data?.results ?? [];
+  const allResults = data?.results ?? [];
+  // Terms (most recent first) — results are shown one term at a time
+  const termOptions = [];
+  for (const r of allResults) {
+    if (r.termId && !termOptions.some((t) => t.termId === r.termId)) {
+      termOptions.push({ termId: r.termId, term: r.term });
+    }
+  }
+  const activeTermId =
+    termFilter && termOptions.some((t) => t.termId === termFilter) ? termFilter : termOptions[0]?.termId ?? null;
+  const results = activeTermId ? allResults.filter((r) => r.termId === activeTermId) : allResults;
   const classPositionByTerm = data?.classPositionByTerm ?? {};
   const scores = results.map(r => r.totalScore).filter(s => s != null);
   const avgScore = average(scores);
@@ -466,6 +490,41 @@ export default function ExaminationScreen({ navigation }) {
           </View>
         ) : (
           <>
+            {termOptions.length > 1 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.termChips} contentContainerStyle={{ gap: 8 }}>
+                {termOptions.map((t) => {
+                  const active = t.termId === activeTermId;
+                  return (
+                    <Pressable
+                      key={t.termId}
+                      onPress={() => setTermFilter(t.termId)}
+                      style={[styles.termChip, active && styles.termChipActive]}
+                    >
+                      <Text style={[styles.termChipText, active && styles.termChipTextActive]}>{t.term}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            {activeTermId ? (
+              <Pressable
+                onPress={() => setReportTermId(activeTermId)}
+                style={({ pressed }) => [styles.reportBtn, pressed && { opacity: 0.85 }]}
+              >
+                <View style={styles.reportBtnIcon}>
+                  <MaterialCommunityIcons name="file-certificate-outline" size={20} color={colors.brandNavy} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.reportBtnTitle}>View full report card</Text>
+                  <Text style={styles.reportBtnSub}>
+                    {termOptions.find((t) => t.termId === activeTermId)?.term} · scores, remarks & attendance
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.white} />
+              </Pressable>
+            ) : null}
+
             {/* Summary cards */}
             <View style={styles.summaryRow}>
               {/* Most Recent — light card with gold accents */}
@@ -583,6 +642,7 @@ export default function ExaminationScreen({ navigation }) {
               <>
                 <View style={styles.allResultsHeader}>
                   <Text style={styles.sectionTitle}>All Results</Text>
+                  <Text style={styles.tapHint}>Tap a subject for details</Text>
                   <View style={styles.allResultsCountPill}>
                     <Text style={styles.allResultsCountText}>{results.length}</Text>
                   </View>
@@ -594,6 +654,7 @@ export default function ExaminationScreen({ navigation }) {
                       result={r}
                       index={i}
                       tint={SUBJECT_TINTS[i % SUBJECT_TINTS.length]}
+                      onPress={() => setSelectedResult(r)}
                     />
                   ))}
                 </View>
@@ -602,11 +663,46 @@ export default function ExaminationScreen({ navigation }) {
           </>
         )}
       </ScrollView>
+
+      <SubjectBreakdownSheet result={selectedResult} onClose={() => setSelectedResult(null)} />
+      <ReportCardModal termId={reportTermId} onClose={() => setReportTermId(null)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  termChips: { marginBottom: 12, flexGrow: 0 },
+  termChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 18,
+    backgroundColor: colors.brandNavyMuted,
+  },
+  termChipActive: { backgroundColor: colors.brandNavy },
+  termChipText: { fontSize: 12, fontWeight: '700', color: colors.brandNavy },
+  termChipTextActive: { color: colors.white },
+  reportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.brandNavy,
+    borderRadius: radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 14,
+  },
+  reportBtnIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.brandGold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reportBtnTitle: { fontSize: 14, fontWeight: '900', color: colors.white },
+  reportBtnSub: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.75)', marginTop: 2 },
+  tapHint: { fontSize: 11, fontWeight: '600', color: colors.textSoft, marginLeft: 'auto', marginTop: 6, marginBottom: 10 },
+  resultSplit: { fontSize: 10.5, fontWeight: '700', color: colors.textMuted },
   root: { flex: 1, backgroundColor: colors.bg, paddingHorizontal: 18 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
